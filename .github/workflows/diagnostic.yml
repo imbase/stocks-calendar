@@ -1,0 +1,42 @@
+name: FMP diagnostic
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Summarize responses
+        shell: python
+        env:
+          FMP_API_KEY: ${{ secrets.FMP_API_KEY }}
+        run: |
+          import os, json, subprocess, re
+          key = os.environ.pop("FMP_API_KEY")
+          if not re.fullmatch(r"[A-Za-z0-9_-]+", key):
+              raise SystemExit(1)
+          paths = [
+              "/stable/earnings-calendar?from=2026-12-19&to=2027-01-19",
+              "/api/v3/earning_calendar?from=2026-12-19&to=2027-01-19",
+              "/stable/earning-calendar/AAPL",
+              "/api/v3/earning_calendar/AAPL",
+          ]
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              for path in paths:
+                  url = "https://financialmodelingprep.com" + path + ("&" if "?" in path else "?") + "apikey=" + key
+                  result = subprocess.run(["curl","-q","-s","--max-time","45","-K","-","-w",r"\n%{http_code}\n%{content_type}"],input=('url = "'+url+'"\n').encode(),stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
+                  body,status,mime = result.stdout.rsplit(b"\n",2)
+                  mime = mime.decode("ascii","ignore")
+                  if not re.fullmatch(r"[a-zA-Z+-]+/[a-zA-Z.+-]+(?:;\s*charset=[a-zA-Z0-9-]+)?",mime):
+                      mime = "—"
+                  try:
+                      rows = json.loads(body)
+                  except Exception:
+                      rows = None
+                  count = len(rows) if isinstance(rows,list) else "—"
+                  first = rows[0] if isinstance(rows,list) and rows else None
+                  fields = [k for k in first if re.fullmatch("[a-zA-Z_]+",k) and k != key] if isinstance(first,dict) else []
+                  line = f"{status.decode()} | {mime} | {count} | {json.dumps(fields)}"
+                  print(line)
+                  print("    " + line,file=summary)
