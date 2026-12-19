@@ -1,19 +1,19 @@
 calendar:
   name: Market Watchlist
-  description: Rolling 30-day earnings and US market-events calendar for the configured watchlist.
+  description: Rolling 90-day earnings and US market-events calendar for the configured watchlist.
   timezone: America/New_York
-  window_days: 30
+  window_days: 90
   timed_event_minutes: 30
   reminder_days_before: 1
   output_path: public/earnings.ics
   status_path: public/status.json
 
 earnings:
-  provider: fmp
+  provider: yahoo
   require_confirmed_only: false
   enrichment:
     nasdaq:
-      enabled: true
+      enabled: false
 
 links:
   include_tradingview: true

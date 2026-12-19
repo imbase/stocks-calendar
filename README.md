@@ -1,8 +1,8 @@
 # stocks-calendar
 
-Generate a rolling 30-day iCalendar feed for watchlist earnings and key US market events.
+Generate a rolling 90-day iCalendar feed for watchlist earnings and key US market events.
 
-The feed is built for iOS Calendar subscriptions through GitHub Pages. Update `watchlist.yaml`, optionally set an FMP API key in GitHub Secrets, and GitHub Actions publishes `public/earnings.ics` once per day.
+The feed is built for iOS Calendar subscriptions through GitHub Pages. Update `watchlist.yaml`, and GitHub Actions publishes `public/earnings.ics` once per day.
 
 ## Calendar URL
 
@@ -30,33 +30,20 @@ On iPhone:
 
 ## Data Source
 
-This project uses free data sources by default. Financial Modeling Prep is only used for earnings when an API key is available; macro events and exchange holidays do not require a paid provider.
+Yahoo Finance supplies earnings dates through yfinance. No API key is required.
 
 ```text
-https://financialmodelingprep.com/stable/earnings-calendar
-https://api.nasdaq.com/api/calendar/earnings
 https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm
 https://www.bls.gov/schedule/news_release/cpi.htm
 https://www.bls.gov/schedule/news_release/empsit.htm
 https://www.bea.gov/news/schedule
 data/official_macro_releases.yaml
 Calculated NYSE/Nasdaq/KRX holiday rules with official exchange links
-Company IR press release RSS feeds and IR pages from `watchlist.yaml`
 ```
 
-To improve earnings coverage, create a free API key at Financial Modeling Prep, then add it to the GitHub repository:
+Yahoo dates can be estimates. For ranges the first upcoming date is used. See earnings_dates in status.json for all symbols, including null for unavailable dates. When no ticker provides an upcoming date, deployment stops and the previous feed stays live.
 
-```text
-Settings -> Secrets and variables -> Actions -> New repository secret
-Name: FMP_API_KEY
-Value: <your-api-key>
-```
-
-Local `.env` files are ignored. Use `.env.example` as a reference only.
-
-If FMP returns an authorization, payment, quota, or transient provider error, the workflow continues. It records the error in `public/status.json`, keeps any official IR/manual/free scheduled events it can still generate, and reuses the previously published `earnings.ics` when the degraded run would otherwise publish an empty calendar.
-
-`public/status.json` also includes `earnings_coverage`, which lists symbols with detected earnings events, symbols without events in the current 30-day window, official-IR-confirmed rows, Nasdaq session-enriched rows, timed rows, and low-confidence rows. This is intended to make future integration with a local investment database straightforward.
+`public/status.json` also includes `earnings_coverage`, which lists symbols with detected earnings events, symbols without events in the current 90-day window, official-IR-confirmed rows, Nasdaq session-enriched rows, timed rows, and low-confidence rows. This is intended to make future integration with a local investment database straightforward.
 
 ## Watchlist
 
@@ -115,10 +102,8 @@ symbols:
 
 ## Timing Rules
 
-- The calendar window is today through the next 30 days.
+- The calendar window is today through the next 90 days.
 - If the data source provides a precise time, the event is timed in the symbol's configured exchange timezone, or `America/New_York` when the symbol has no override.
-- If a company IR press release/page provides an official release, webcast, or conference-call time, that official timing is used ahead of FMP and Nasdaq timing.
-- If FMP does not provide before/after timing, Nasdaq earnings calendar is used automatically to enrich `盘前` / `盘后`.
 - If the data source only provides before-market or after-market status, the event is timed with the symbol's exchange timezone so iOS converts it correctly for local time zones: `盘前` -> `08:00`, `盘后` -> `16:05`, `盘中` -> `12:00`.
 - If timing is unknown, the title says `时间待定`.
 - Earnings descriptions include `时间精度` so inferred session times are not confused with official minute-level release times.
@@ -192,7 +177,7 @@ python scripts/generate_calendar.py --fixture tests/fixtures/fmp_earnings.json -
 Generate with the real provider:
 
 ```bash
-FMP_API_KEY=<your-api-key> python scripts/generate_calendar.py
+python scripts/generate_calendar.py
 ```
 
 Preview a local Apple Calendar sync on macOS:

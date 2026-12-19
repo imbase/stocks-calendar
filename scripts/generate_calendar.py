@@ -23,7 +23,6 @@ from zoneinfo import ZoneInfo
 import yaml
 
 
-FMP_EARNINGS_URL = "https://financialmodelingprep.com/stable/earnings-calendar"
 NASDAQ_EARNINGS_URL = "https://api.nasdaq.com/api/calendar/earnings"
 FMP_ECONOMIC_CALENDAR_URL = "https://financialmodelingprep.com/stable/economic-calendar"
 FMP_MARKET_HOLIDAYS_URL = "https://financialmodelingprep.com/stable/holidays-by-exchange"
@@ -272,39 +271,13 @@ def main() -> int:
     end_date = today + dt.timedelta(days=window_days)
     warnings: list[str] = []
 
-    try:
-        earnings_rows = load_earnings_rows(
-            config=config,
-            symbols=collect_earnings_symbols(watch_symbols),
-            start_date=today,
-            end_date=end_date,
-            fixture=args.fixture,
-        )
-    except Exception as exc:
-        warn_runtime(warnings, f"Earnings provider failed; continuing with official IR fallback only: {exc}")
-        earnings_rows = []
-    nasdaq_enrichment_enabled = config.get("earnings", {}).get("enrichment", {}).get("nasdaq", {}).get("enabled", False)
-    if nasdaq_enrichment_enabled:
-        earnings_rows = enrich_earnings_rows_with_nasdaq(
-            earnings_rows,
-            watch_symbols=watch_symbols,
-            start_date=today,
-            end_date=end_date,
-            timezone=timezone,
-        )
-    earnings_rows = enrich_earnings_rows_with_official_ir(earnings_rows, watch_symbols, timezone)
-    if not args.fixture:
-        earnings_rows = merge_missing_official_ir_rows(
-            earnings_rows,
-            load_official_ir_fallback_rows(
-                watch_symbols=watch_symbols,
-                start_date=today,
-                end_date=end_date,
-                default_timezone=timezone,
-            ),
-            watch_symbols=watch_symbols,
-            default_timezone=timezone,
-        )
+    dates = {item.symbol: None for item in watch_symbols}
+    earnings_rows = load_earnings_rows(
+        config=config, symbols=collect_earnings_symbols(watch_symbols),
+        start_date=today, end_date=end_date, fixture=args.fixture,
+        warnings=warnings, dates=dates,
+    )
+    nasdaq_enrichment_enabled = False
     events = build_earnings_events(
         rows=earnings_rows,
         watch_symbols=watch_symbols,
@@ -325,7 +298,8 @@ def main() -> int:
                 warnings=warnings,
             )
         )
-    events.extend(load_manual_financial_events(root=root, config=config, default_timezone=timezone, reminder_days=reminder_days))
+    manual_events = load_manual_financial_events(root=root, config=config, default_timezone=timezone, reminder_days=reminder_days)
+    events.extend(manual_events)
     events = sorted(events, key=event_sort_key)
 
     calendar_name = str(calendar_config.get("name", "US Earnings Watchlist"))
@@ -344,6 +318,7 @@ def main() -> int:
             build_status(
                 events=events,
                 earnings_rows=earnings_rows,
+                dates=dates, manual_ids={e.uid for e in manual_events},
                 watch_symbols=watch_symbols,
                 start_date=today,
                 end_date=end_date,
@@ -379,6 +354,8 @@ def build_status(
     *,
     events: list[CalendarEvent],
     earnings_rows: list[dict[str, Any]] | None = None,
+    dates: dict | None = None,
+    manual_ids: set[str] | None = None,
     watch_symbols: list[WatchSymbol],
     start_date: dt.date,
     end_date: dt.date,
@@ -402,7 +379,7 @@ def build_status(
             counts["macro"] += 1
         elif event.uid.startswith("holiday-"):
             counts["holiday"] += 1
-        elif event.uid.startswith("manual-"):
+        elif event.uid.startswith("manual-") or event.uid in (manual_ids or set()):
             counts["manual"] += 1
         else:
             counts["other"] += 1
@@ -414,6 +391,7 @@ def build_status(
             "end": end_date.isoformat(),
             "timezone": timezone,
         },
+        "earnings_dates": dates or {},
         "watchlist_count": len(watch_symbols),
         "watchlist_symbols": [item.symbol for item in watch_symbols],
         "symbol_timezones": {
@@ -430,7 +408,7 @@ def build_status(
         "output_file": str(output_path),
         "warnings": warnings or [],
         "data_sources": {
-            "earnings": "Financial Modeling Prep earnings-calendar",
+            "earnings": "yahoo",
             "earnings_session_enrichment": "Nasdaq earnings calendar" if nasdaq_enrichment_enabled else None,
             "macro": "Federal Reserve + BLS/BEA official schedules + local official snapshot fallback",
             "holidays": "Calculated US/KRX exchange holiday rules with official links",
@@ -606,6 +584,8 @@ def load_earnings_rows(
     start_date: dt.date,
     end_date: dt.date,
     fixture: str | None,
+    warnings: list[str] | None = None,
+    dates: dict | None = None,
 ) -> list[dict[str, Any]]:
     if fixture:
         with Path(fixture).open("r", encoding="utf-8") as handle:
@@ -615,30 +595,33 @@ def load_earnings_rows(
         wanted = set(symbols)
         return [row for row in data if isinstance(row, dict) and str(row.get("symbol", "")).upper() in wanted]
 
-    provider = str(config.get("earnings", {}).get("provider", "fmp")).lower()
-    if provider != "fmp":
-        raise ValueError(f"Unsupported earnings provider: {provider}")
+    import yfinance as yf
 
-    api_key = os.environ.get("FMP_API_KEY")
-    if not api_key:
-        raise RuntimeError("FMP_API_KEY is required. Add it as a GitHub Actions secret.")
-
-    query = urllib.parse.urlencode(
-        {
-            "from": start_date.isoformat(),
-            "to": end_date.isoformat(),
-            "apikey": api_key,
-        }
-    )
-    request = urllib.request.Request(f"{FMP_EARNINGS_URL}?{query}", headers={"User-Agent": "stocks-calendar/1.0"})
-    with urllib.request.urlopen(request, timeout=30) as response:
-        payload = response.read().decode("utf-8")
-    data = json.loads(payload)
-    if not isinstance(data, list):
-        raise ValueError(f"Unexpected FMP response: {data!r}")
-
-    wanted = set(symbols)
-    return [row for row in data if str(row.get("symbol", "")).upper() in wanted]
+    if config["earnings"]["provider"] != "yahoo":
+        raise ValueError("Expected yahoo earnings provider")
+    rows = []
+    received = 0
+    for symbol in symbols:
+        try:
+            calendar = yf.Ticker(symbol).calendar
+            candidates = sorted(d for d in (calendar or {}).get("Earnings Date", [])
+                                if type(d) is dt.date and d >= start_date)
+        except Exception as exc:
+            warn_runtime(warnings, f"Yahoo {symbol}: {type(exc).__name__}")
+            continue
+        if not candidates:
+            warn_runtime(warnings, f"Yahoo {symbol}: no upcoming earnings date")
+            continue
+        received += 1
+        # Yahoo can supply an estimated range. Use its first upcoming day once.
+        day = candidates[0]
+        if dates is not None:
+            dates[symbol] = day.isoformat()
+        if day <= end_date:
+            rows.append({"symbol": symbol, "date": day.isoformat()})
+    if not received:
+        raise RuntimeError("No Yahoo earnings dates available; keeping previous deployment")
+    return rows
 
 
 def enrich_earnings_rows_with_nasdaq(
