@@ -1,30 +1,36 @@
 events:
   - id: app-q4-2026
+    url: https://ir.applovin.com/
     title: "APP Q4财报（预期盘后发）"
     category: company_event
     date: 2027-02-10
     description: "三看：营收站上23.95亿指引上限？消费/电商广告增速？Criteo整合口径"
   - id: app-q4-alt
+    url: https://ir.applovin.com/
     title: "APP Q4财报（备选日）"
     category: company_event
     date: 2027-02-17
     description: "若2/10未发则盯这天；官宣见 ir.applovin.com"
   - id: app-criteo-close
+    url: https://ir.applovin.com/
     title: "APP/Criteo 交割窗口（2027年中）"
     category: company_event
     date: 2027-06-15
     description: "法国工会/迁册/监管批准进度"
   - id: sidu-10q-deadline
+    url: https://investors.sidusspace.com/
     title: "SIDU Q3 10-Q 补救截止（约60天）"
     category: company_event
     date: 2027-01-31
     description: "Nasdaq不合规通知+60天；逾期=退市流程启动"
   - id: sidu-bandwagon6
+    url: https://investors.sidusspace.com/
     title: "SIDU LizzieSat-4 / Bandwagon-6发射（不早于）"
     category: company_event
     date: 2027-04-15
     description: "载荷：Lonestar月球存储/Maris-Tech/Solar MEMS；随SpaceX排期"
   - id: bb-fy2027-q4
+    url: https://investors.blackberry.com/
     title: "BB 下一份财报（QNX增速照妖镜）"
     category: company_event
     date: 2027-03-27
